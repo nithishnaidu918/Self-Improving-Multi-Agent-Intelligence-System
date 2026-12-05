@@ -24,6 +24,7 @@ def benchmark(engine=None):
     rows = []
     with TemporaryDirectory() as path:
         for i, (name, seed, goal, first, second) in enumerate(CASES):
+            seed = seed.model_copy(update={"mode":"local","output":"brief"})
             store = Store(str(Path(path) / f"case-{i}.db"))
             run_task(seed, store, engine)
             held = seed.model_copy(update={"goal": goal})
@@ -37,7 +38,7 @@ def benchmark(engine=None):
                          "warm_first": warm["attempts"][0]["score"], "cold_attempts": len(baseline["attempts"]),
                          "warm_attempts": len(warm["attempts"]), "expected_evidence": all(t in text for t in (first, second)),
                          "memory_hits": len(warm["memory"]), "accepted": warm["status"] == "accepted"})
-        negative = run_task(Task(goal="Analyze freight operations from missing evidence."), store, engine)
+        negative = run_task(Task(goal="Analyze freight operations from missing evidence.", output="brief", mode="local"), store, engine)
     return {"cases": rows, "control": {"case": "Missing evidence", "status": negative["status"]},
             "passed": all(r["expected_evidence"] and r["accepted"] and r["warm_first"] > r["cold_first"]
                           for r in rows) and negative["status"] == "needs_review"}

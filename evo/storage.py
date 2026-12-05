@@ -65,7 +65,10 @@ class Store:
         with self.connection() as db:
             self.execute(db, "INSERT INTO runs VALUES (?, ?, ?)", (run["id"], run["created"], json.dumps(run)))
             if learned:
-                self.lesson(db, run, "critic", learned, "A revision passed previously failed rubric checks.")
+                first = run["attempts"][0]
+                target = first.get("review") or " ".join(c["criterion"] for c in first["checks"] if c["key"] in learned)
+                note = f"Attempt {run['selected_attempt']} repaired the earlier draft. Previous review: {target}"
+                self.lesson(db, run, "critic", learned, note)
             if run["unresolved"]:
                 from evo.agents import POLICIES
                 retry = sorted(set(run["unresolved"]) & POLICIES.keys())
@@ -96,17 +99,22 @@ class Store:
                 results.append({k: run[k] for k in ("id", "goal", "created", "status", "score", "mode")})
             return results
 
-    def recall(self, goal):
+    def recall(self, goal, output=None):
         query = vector(goal)
         if not any(query):
             return []
         with self.connection() as db:
             if self.pg:
+                scope = " AND COALESCE(r.body::jsonb->>'output','brief')=?" if output else ""
+                params = [json.dumps(query), json.dumps(query), 1-MIN_SIMILARITY]
                 rows = self.execute(db, """SELECT run_id, origin, actions, note, 1-(embedding <=> ?::vector) AS similarity
-                    FROM lessons WHERE (embedding <=> ?::vector) <= ? ORDER BY similarity DESC,run_id,origin LIMIT 6""",
-                    (json.dumps(query), json.dumps(query), 1-MIN_SIMILARITY)).fetchall()
+                    FROM lessons JOIN runs r ON r.id=run_id WHERE (embedding <=> ?::vector) <= ?""" +
+                    scope + " ORDER BY similarity DESC,run_id,origin LIMIT 6", params + ([output] if output else [])).fetchall()
             else:
+                sql = "SELECT l.* FROM lessons l JOIN runs r ON r.id=l.run_id"
+                if output:
+                    sql += " WHERE COALESCE(json_extract(r.body,'$.output'),'brief')=?"
                 rows = [(rid, origin, actions, note, sum(a*b for a,b in zip(query, json.loads(v))))
-                        for rid, origin, actions, note, v in db.execute("SELECT * FROM lessons")]
+                        for rid, origin, actions, note, v in db.execute(sql, (output,) if output else ())]
                 rows = sorted((r for r in rows if r[4] >= MIN_SIMILARITY), key=lambda r: (-r[4], r[0], r[1]))[:6]
         return [dict(run_id=r, origin=o, actions=json.loads(a), note=n, similarity=round(s, 3)) for r,o,a,n,s in rows]

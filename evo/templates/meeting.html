@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Meeting room</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#131820;color:#eaf0ff;font:15px/1.45 "Segoe UI",sans-serif}main{max-width:1100px;margin:auto;padding:clamp(15px,3vw,36px)}header,footer,.line{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}h1,h2,p{margin:0}h1{font-size:clamp(22px,4vw,34px);letter-spacing:-.04em}h2{font-size:17px}.sub{color:#b6c4d6;font-size:13px}header{margin-bottom:16px}.status{color:#c5e7c0;font:12px monospace}.layout{display:flex;gap:12px;align-items:stretch}.tiles{flex:1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.tile{min-height:130px;aspect-ratio:1.9;display:grid;place-items:center;border-radius:12px;background:#293341;position:relative}.tile:nth-child(2){background:#283e40}.tile:nth-child(3){background:#38334a}.tile:nth-child(4){background:#423932}.avatar{display:grid;place-items:center;width:58px;height:58px;border-radius:50%;background:#6576ae;color:white;font-size:21px}.tile:nth-child(2) .avatar{background:#45787a}.tile:nth-child(3) .avatar{background:#77619a}.tile:nth-child(4) .avatar{background:#947155}.tile span:last-child{position:absolute;bottom:8px;left:10px;border-radius:5px;background:#161b24d9;padding:2px 7px;font-size:12px}
+.tiles.speaker{grid-template-columns:repeat(3,1fr)}.speaker .tile:first-child{grid-column:1/-1;aspect-ratio:3;min-height:130px}.speaker .tile:not(:first-child){min-height:76px}.speaker .tile:not(:first-child) .avatar{width:32px;height:32px;font-size:13px}
+button,input{font:inherit}button{cursor:pointer;background:#303b4c;border:1px solid #506078;color:inherit;padding:8px 12px;border-radius:8px}button:hover{background:#3d4c63}button:focus-visible,input:focus-visible{outline:3px solid #a8ccff}button[aria-pressed=true]{background:#415f85}.danger{background:#993e46;border-color:#a85960}aside{width:min(260px,40%);padding:14px;background:#202935;border-radius:10px}#messages{min-height:95px;max-height:185px;overflow:auto;overflow-wrap:anywhere;padding:0;list-style:none}#messages li{margin:6px 0}input{min-width:0;width:100%;background:#141d28;color:white;border:1px solid #55667f;border-radius:6px;padding:8px}form{display:grid;gap:6px}.controls{display:flex;gap:7px;flex-wrap:wrap}footer{margin:14px 0}.exit{text-align:center;padding:55px 10px}.exit button{margin-top:10px}[hidden]{display:none!important}@media(max-width:650px){.layout{display:block}aside{width:100%;margin-top:8px}.tile{min-height:90px}.controls button{font-size:13px}.avatar{width:42px;height:42px;font-size:16px}}
+</style></head><body><main>
+<header><div><p class="sub">Meeting room</p><h1>Team sync</h1></div><span class="status" id="status">4 participants · Local preview</span></header>
+<section id="room"><div class="layout"><div class="tiles" id="tiles">
+<div class="tile"><span class="avatar">Y</span><span id="you">You · mic on</span></div>
+<div class="tile"><span class="avatar">AL</span><span>Alex Lin</span></div><div class="tile"><span class="avatar">SR</span><span>Sam Rao</span></div>
+<div class="tile"><span class="avatar">JK</span><span>Jamie Kim</span></div></div>
+<aside id="side" hidden><section id="chat" hidden><h2>Meeting chat</h2><p class="sub">Messages stay in this preview.</p>
+<ul id="messages" aria-live="polite"></ul><form><label for="message">Your message</label><input id="message" maxlength="500" required><button>Send</button></form></section>
+<section id="people" hidden><h2>Participants</h2><ul><li>You · host</li><li>Alex Lin</li><li>Sam Rao</li><li>Jamie Kim</li></ul></section></aside></div>
+<footer><div class="controls"><button id="mic" aria-pressed="false">Mute</button><button id="camera" aria-pressed="false">Camera off</button>
+<button id="layout" aria-pressed="false">Speaker view</button><button id="openPeople" aria-pressed="false">Participants</button>
+<button id="openChat" aria-pressed="false">Chat</button></div><button id="leave" class="danger">Leave room</button></footer>
+<p class="sub">Interactive frontend preview. Audio and video controls simulate local state.</p></section>
+<section id="ended" class="exit" hidden><h2>You left the meeting</h2><button id="rejoin">Rejoin room</button></section>
+</main><script>
+const byId = id => document.getElementById(id);
+const mic = byId('mic'), camera = byId('camera');
+function toggle(button, on, off) {
+  const pressed = button.getAttribute('aria-pressed') !== 'true';
+  button.setAttribute('aria-pressed', String(pressed));
+  button.textContent = pressed ? on : off;
+  return pressed;
+}
+function updateSelf() {
+  byId('you').textContent = 'You · ' + (mic.getAttribute('aria-pressed') === 'true' ? 'muted' : 'mic on') +
+    (camera.getAttribute('aria-pressed') === 'true' ? ' · camera off' : '');
+}
+mic.onclick = () => {toggle(mic,'Unmute','Mute'); updateSelf();};
+camera.onclick = () => {toggle(camera,'Camera on','Camera off'); updateSelf();};
+byId('layout').onclick = e => byId('tiles').classList.toggle('speaker',toggle(e.target,'Gallery view','Speaker view'));
+function panel(name) {
+  const open = byId(name).hidden;
+  for (const [panelId,buttonId] of [['chat','openChat'],['people','openPeople']]) {
+    const active = open && panelId === name;
+    byId(panelId).hidden = !active;
+    byId(buttonId).setAttribute('aria-pressed',String(active));
+  }
+  byId('side').hidden = !open;
+}
+byId('openPeople').onclick = () => panel('people');
+byId('openChat').onclick = () => panel('chat');
+document.querySelector('form').onsubmit = e => {
+  e.preventDefault();
+  const field = byId('message');
+  if (!field.value.trim()) return;
+  const message = document.createElement('li');
+  message.textContent = 'You · ' + field.value.trim();
+  byId('messages').append(message);
+  field.value = '';
+  field.focus();
+};
+function joined(active) {
+  byId('room').hidden = !active; byId('ended').hidden = active;
+  byId('status').textContent = active ? '4 participants · Local preview' : 'Disconnected';
+}
+byId('leave').onclick = () => joined(false);
+byId('rejoin').onclick = () => joined(true);
+</script></body></html>
