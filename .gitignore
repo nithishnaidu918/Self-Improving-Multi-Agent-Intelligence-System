@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+evo-data/
+node_modules/
+.next/
+.env
+*.zip
