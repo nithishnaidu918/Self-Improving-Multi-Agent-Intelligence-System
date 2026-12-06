@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from evo.agents import ProviderError
-from evo import provider
+from evo import a2a, mcp_http, provider
 from evo.benchmark import benchmark
 from evo.contracts import SAMPLE, Feedback, Task
 from evo.storage import Store
@@ -27,6 +27,8 @@ def create_app(target=None):
         yield
 
     app = FastAPI(title="Evo", version="1.0", lifespan=lifespan)
+    app.include_router(a2a.router)
+    app.include_router(mcp_http.router)
 
     @app.get("/api/config")
     def config():

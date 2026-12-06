@@ -69,7 +69,59 @@ docker compose ps
 
 Open [the Docker workbench](http://localhost:3000). Compose runs the Next.js frontend, FastAPI, LangGraph, MCP source-lookup tools over stdio, and PostgreSQL with pgvector. The published port binds to loopback for local, single-user access. For a model hosted on the Windows machine, configure the Compose API service with a reachable base URL such as `http://host.docker.internal:11434/v1` and an installed model name. The Compose file reads the provider settings from the shell or project `.env`. Run `docker compose down` to stop the services and retain the named database volume.
 
-Both runtimes use the same workflow nodes. Agent-to-agent delegation happens inside the service through plans, assignments and result handoffs. Both memory stores compare 256-dimensional hashed word vectors using cosine similarity. The portable server also provides [interactive API documentation](http://127.0.0.1:8765/docs).
+Both runtimes use the same workflow nodes. The seven internal roles pass plans, assignments and results through shared workflow state. External agents can delegate to the coordinator over A2A. Both memory stores compare 256-dimensional hashed word vectors using cosine similarity. The portable server also provides [interactive API documentation](http://127.0.0.1:8765/docs).
+
+## Connect a tool client or another agent
+
+| Interface | Address on the portable server | What the caller receives |
+| --- | --- | --- |
+| MCP tool server | `POST /api/mcp` | Discovery and results for individual research and evaluation tools |
+| A2A agent card | `GET /.well-known/agent-card.json` | Evo's skills, supported media types and JSON-RPC address |
+| A2A coordinator | `POST /api/a2a` | A completed task with its deliverable, Evo outcome, score and attempt count |
+
+### MCP tools
+
+Connect a Streamable HTTP MCP client to `http://127.0.0.1:8765/api/mcp`. The endpoint implements stateless JSON responses for protocol version `2025-06-18`. Clients initialize, send the initialized notification, discover tools with `tools/list` and invoke them with `tools/call`. The stdio server is also available through `python -m evo.mcp_server` with the MCP SDK installed. Paper lookup can contact arXiv when live search is enabled.
+
+| Tool | Input | Result |
+| --- | --- | --- |
+| `search_sources` | Goal and numbered-by-position source notes | Closest evidence note with its original source number |
+| `compare_sources` | Goal and source notes | Up to four ranked notes with stable source numbers |
+| `search_papers` | Goal and optional `broaden` flag | Paper records, source links, search constraints and provenance |
+| `evaluate_brief` | Goal, source notes and structured decision brief | Five rubric checks with weights and pass/fail results |
+
+Portable runs call the tool implementations directly by default. To see MCP calls in a workbench or A2A run, start the API with the following settings. The client discovers and calls tools on the configured Evo endpoint. Open **Results → Agent trajectory → Event log** to see the calling agent, tool and transport. Docker uses the SDK's stdio transport by default.
+
+```powershell
+$env:EVO_TOOL_TRANSPORT = "mcp-http"
+$env:EVO_MCP_URL = "http://127.0.0.1:8765/api/mcp"
+.\.venv\Scripts\python.exe -m uvicorn evo.api:app --host 127.0.0.1 --port 8765
+```
+
+### Delegate a task with A2A
+
+Evo exposes a single-turn, synchronous subset of the A2A 1.0 JSON-RPC binding. `SendMessage` accepts text, or a JSON data part using the same task fields as `POST /api/runs`. `GetTask` retrieves a saved result by task ID, including after a restart. A client can reuse a context ID to group submissions. Replaying the same message ID and task returns the saved run. A changed goal needs a new message ID.
+
+With the server running, try this in a second PowerShell window. The meeting template runs without a model.
+
+```powershell
+$card = Invoke-RestMethod "http://127.0.0.1:8765/.well-known/agent-card.json"
+$endpoint = $card.supportedInterfaces[0].url
+$message = @{
+    messageId = [guid]::NewGuid().ToString()
+    role = "ROLE_USER"
+    parts = @(@{ text = "Create a frontend of Zoom" })
+}
+$send = @{ jsonrpc = "2.0"; id = 1; method = "SendMessage"; params = @{ message = $message } }
+$reply = Invoke-RestMethod -Method Post -Uri $endpoint -ContentType "application/json" -Body ($send | ConvertTo-Json -Depth 10)
+$reply.result.task.metadata
+$get = @{ jsonrpc = "2.0"; id = 2; method = "GetTask"; params = @{ id = $reply.result.task.id } }
+Invoke-RestMethod -Method Post -Uri $endpoint -ContentType "application/json" -Body ($get | ConvertTo-Json -Depth 5)
+```
+
+The A2A state `TASK_STATE_COMPLETED` means the workflow finished. Inspect `metadata.evoOutcome` to distinguish an accepted result, a draft, and work that needs review. These runs appear in **History** and can supply repairs for later workbench or delegated tasks. The workbench's live event stream is a separate Evo API. The A2A card advertises synchronous operation with streaming and push notifications disabled. All endpoints share the trusted single-user workspace.
+
+Read the protocol specifications for the wire formats. [A2A specification](https://a2a-protocol.org/latest/specification/) · [MCP transports](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports)
 
 ## Tests and benchmark
 

@@ -63,7 +63,11 @@ class Store:
 
     def save(self, run, learned):
         with self.connection() as db:
-            self.execute(db, "INSERT INTO runs VALUES (?, ?, ?)", (run["id"], run["created"], json.dumps(run)))
+            sql = "INSERT INTO runs VALUES (?, ?, ?)"
+            if "delegation" in run:
+                sql += " ON CONFLICT(id) DO NOTHING"
+            if self.execute(db, sql, (run["id"], run["created"], json.dumps(run))).rowcount == 0:
+                return False
             if learned:
                 first = run["attempts"][0]
                 target = first.get("review") or " ".join(c["criterion"] for c in first["checks"] if c["key"] in learned)

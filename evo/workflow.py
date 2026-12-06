@@ -25,8 +25,8 @@ class State(TypedDict, total=False):
     trace: list
 
 
-def run_task(task, store, engine=None, on_event=None):
-    run_id = str(uuid4())
+def run_task(task, store, engine=None, on_event=None, *, delegation=None):
+    run_id = delegation["task_id"] if delegation else str(uuid4())
     created = datetime.now(timezone.utc).isoformat()
     engine = engine or os.getenv("EVO_ENGINE", "portable")
     kind = deliverables.kind(task)
@@ -66,7 +66,7 @@ def run_task(task, store, engine=None, on_event=None):
 
     def research(s):
         if kind == "papers":
-            catalog = papers.collect(task.goal,s["paper_constraints"],broaden=s["tool"]=="broader_paper_search")
+            catalog = agents.call_tool("search_papers", {"goal":task.goal,"broaden":s["tool"]=="broader_paper_search"})
             return {"artifact":catalog}, f"Retrieved {len(catalog['papers'])} papers. {catalog['origin']}."
         if kind == "meeting":
             return {"evidence":[]}, "Selected the self-contained meeting room and its supported controls."
@@ -112,7 +112,8 @@ def run_task(task, store, engine=None, on_event=None):
     def critic(s):
         review_unavailable = False
         if kind == "brief":
-            checks = agents.evaluate(task, s["report"])
+            checks = agents.call_tool("evaluate_brief", {"goal":task.goal,"sources":[v.model_dump() for v in task.sources],
+                                                        "report":s["report"]})
         elif kind == "answer":
             try:
                 review = agents.model_request("critic","Compare the actual answer with every requested output. Mark fulfillment false if an item or constraint is missing. "
@@ -171,6 +172,19 @@ def run_task(task, store, engine=None, on_event=None):
             updates, detail = fn(s)
             finished = event(name,detail,number,len(s["trace"])+1,1000*(time.perf_counter()-start))
             finished["received_from"] = s["trace"][-1]["agent"]
+            tool_name = None
+            if name == "Research":
+                if kind == "papers":
+                    tool_name = "search_papers"
+                elif kind == "brief":
+                    tool_name = s["tool"]
+                elif kind == "answer" and task.sources:
+                    tool_name = "compare_sources"
+            elif name == "Critic" and kind == "brief":
+                tool_name = "evaluate_brief"
+            if tool_name:
+                finished["tool"] = tool_name
+                finished["transport"] = os.getenv("EVO_TOOL_TRANSPORT","direct")
             if on_event:
                 on_event(finished)
             return {**updates, "trace": [*s["trace"], finished]}
@@ -216,7 +230,10 @@ def run_task(task, store, engine=None, on_event=None):
                   best["number"],len(result["trace"])+1)
     final["received_from"] = "Critic"
     result["trace"].append(final)
-    store.save(result, learned)
+    if delegation:
+        result["delegation"] = delegation
+    if store.save(result, learned) is False:
+        return store.get(run_id)
     if on_event:
         on_event(final)
     return result

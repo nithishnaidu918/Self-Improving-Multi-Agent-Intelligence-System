@@ -126,7 +126,7 @@
       · ${esc(c.criterion)}</div>`).join("")}
       <details><summary>Draft</summary>${report(a.report,run.sources)}</details></details>`);
     const events = run.trace.map(t => `<div class="check"><b>${esc(t.agent)}</b> · ${esc(t.detail)}
-      <small>${esc(t.elapsed_ms)} ms</small></div>`);
+      <small>${t.tool ? esc(t.tool)+" · "+esc(t.transport)+" · " : ""}${esc(t.elapsed_ms)} ms</small></div>`);
     return `<section class="panel"><h2>Agent trajectory</h2>${attempts.join("")}
       <details><summary>Event log</summary>${events.join("")}</details></section>`;
   }

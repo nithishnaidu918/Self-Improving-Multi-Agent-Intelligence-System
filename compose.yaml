@@ -21,6 +21,7 @@ services:
       DATABASE_URL: postgresql://evo:${EVO_DB_PASSWORD:-evo_local}@db:5432/evo
       EVO_ENGINE: langgraph
       EVO_TOOL_TRANSPORT: mcp
+      EVO_AGENT_BASE_URL: http://localhost:3000
       EVO_MODEL_URL: ${EVO_MODEL_URL:-}
       EVO_MODEL_NAME: ${EVO_MODEL_NAME:-}
       EVO_MODEL_KEY: ${EVO_MODEL_KEY:-}

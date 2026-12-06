@@ -8,7 +8,7 @@ import sys
 import httpx
 from pydantic import ValidationError
 
-from evo import provider, research
+from evo import mcp_client, provider, research, toolkit
 from evo.provider import ProviderError
 from evo.contracts import Plan, Report
 
@@ -20,9 +20,6 @@ POLICIES = {
     "specificity": "Include concrete examples, named alternatives or executable steps as appropriate to the goal.",
     "matches": "Broaden the paper search terms while retaining the requested year and count constraints.",
 }
-TOOLS = {"search_sources": research.search_sources, "compare_sources": research.compare_sources}
-
-
 def model_request(role, instructions, context, schema):
     base = os.getenv("EVO_MODEL_URL", "").rstrip("/")
     name = os.getenv("EVO_MODEL_NAME")
@@ -69,20 +66,36 @@ def plan(task, actions, memories, *, open_ended=False, revision=""):
 async def mcp_lookup(tool, args):
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
-    params = StdioServerParameters(command=sys.executable, args=["-m", "evo.mcp_server"])
+    params = StdioServerParameters(command=sys.executable, args=["-m", "evo.mcp_server"],
+                                  env={"EVO_PAPER_LIVE": os.getenv("EVO_PAPER_LIVE", "1")})
     async with stdio_client(params) as streams, ClientSession(*streams) as client:
         await client.initialize()
+        listing = await client.list_tools()
+        if tool not in {item.name for item in listing.tools}:
+            raise RuntimeError("Requested tool is missing from the Evo MCP catalog.")
         result = await client.call_tool(tool, args)
         if result.isError:
             raise RuntimeError("Evidence tool failed.")
         return json.loads(result.content[0].text)
 
 
+def call_tool(tool, args):
+    transport = os.getenv("EVO_TOOL_TRANSPORT", "direct")
+    if transport == "mcp-http":
+        return mcp_client.call_http(tool,args)
+    if transport == "mcp":
+        try:
+            return asyncio.run(mcp_lookup(tool, args))
+        except ImportError as exc:
+            raise ProviderError("Install the MCP dependency in this interpreter to use the stdio transport.") from exc
+    if transport != "direct":
+        raise ProviderError("EVO_TOOL_TRANSPORT must be direct, mcp or mcp-http.")
+    return toolkit.call(tool, args)
+
+
 def lookup(task, tool, assignments=()):
-    args = {"goal": " ".join([task.goal, *assignments]), "sources": [s.model_dump() for s in task.sources]}
-    if os.getenv("EVO_TOOL_TRANSPORT", "direct") == "mcp":
-        return asyncio.run(mcp_lookup(tool, args))
-    return TOOLS[tool](**args)
+    args = {"goal":" ".join([task.goal,*assignments]),"sources":[s.model_dump() for s in task.sources]}
+    return call_tool(tool,args)
 
 
 def proposal(goal, evidence):
